@@ -8,6 +8,7 @@ import { DataforseoChargedTaskError } from "@/server/lib/dataforseo/envelope";
 import {
   fetchLiveSerp,
   fetchLocalSerpTaskResult,
+  fetchRankCheckSerp,
   fetchRankCheckTaskResult,
   postLocalSerpTasks,
   postRankCheckTasks,
@@ -54,6 +55,76 @@ describe("live SERP", () => {
     ).resolves.toMatchObject({
       data: [],
       billing: { costUsd: 0.002 },
+    });
+  });
+});
+
+describe("live rank check", () => {
+  it("omits unsupported Google fields while preserving organic target matching and billing", async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      Response.json({
+        status_code: 20000,
+        tasks: [
+          {
+            status_code: 20000,
+            path: ["v3", "serp", "google", "organic", "live", "advanced"],
+            cost: 0.002,
+            result: [
+              {
+                items: [
+                  {
+                    type: "people_also_ask",
+                    domain: "example.com",
+                    rank_group: 1,
+                  },
+                  {
+                    type: "organic",
+                    domain: "www.example.com",
+                    rank_group: 3,
+                    rank_absolute: 4,
+                    url: "https://www.example.com/page",
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await fetchRankCheckSerp({
+      keyword: "alpha",
+      keywordId: "kw-1",
+      locationCode: 2840,
+      languageCode: "en",
+      device: "desktop",
+      targetDomain: "example.com",
+      depth: 20,
+    });
+
+    expect(parseDataforseoRequestBody(fetchMock.mock.calls[0]?.[1])).toEqual([
+      {
+        keyword: "alpha",
+        location_code: 2840,
+        language_code: "en",
+        device: "desktop",
+        os: "windows",
+        depth: 20,
+      },
+    ]);
+    expect(result).toEqual({
+      data: {
+        keywordId: "kw-1",
+        keyword: "alpha",
+        position: 3,
+        url: "https://www.example.com/page",
+        serpFeatures: ["people_also_ask", "organic"],
+      },
+      billing: {
+        path: ["v3", "serp", "google", "organic", "live", "advanced"],
+        costUsd: 0.002,
+      },
     });
   });
 });
@@ -108,18 +179,11 @@ describe("rank check task queue", () => {
       ),
     ).toEqual(["https://api.dataforseo.com/v3/serp/google/organic/task_post"]);
 
-    // Every posted task asks DataForSEO to stop crawling at the target's
-    // organic listing — that is what cuts the actual crawl cost for ranking
-    // domains without false "not ranking" stops on sitelinks/PAA mentions.
-    const stopCrawl = {
-      stop_crawl_on_match: [
-        { match_value: "example.com", match_type: "with_subdomains" },
-      ],
-      find_targets_in: ["organic"],
-    };
     expect(
-      parseDataforseoRequestBody(fetchMock.mock.calls[0]?.[1]),
-    ).toMatchObject([stopCrawl, stopCrawl, stopCrawl]);
+      JSON.stringify(parseDataforseoRequestBody(fetchMock.mock.calls[0]?.[1])),
+    ).not.toMatch(
+      /stop_crawl_on_match|target_search_mode|find_targets_in|ignore_targets_in/,
+    );
     expect(result.data).toEqual([
       {
         keyword: "alpha",

@@ -21,6 +21,10 @@ import {
 import { getPublicOrigin } from "@/server/mcp/public-origin";
 import { createOpenSeoMcpServer } from "@/server/mcp/server";
 import { supportsMcpApps } from "@/server/mcp/ui-capabilities";
+import {
+  limitMcpRequestBody,
+  MCP_MAX_REQUEST_BODY_BYTES,
+} from "@/server/mcp/limits";
 import { AuthRepository } from "@/server/auth/repositories/AuthRepository";
 import { resolveExistingActiveHostedOrganization } from "@/server/auth/default-hosted-organization";
 
@@ -108,6 +112,7 @@ async function handleLegacyJsonRequest(
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,
+    maxRequestBodySize: MCP_MAX_REQUEST_BODY_BYTES,
   });
 
   try {
@@ -129,24 +134,8 @@ async function handleLegacyJsonRequest(
 // way.
 function createRequestHandler(
   props: McpProps,
-  supportsApps: boolean,
   allowedOriginHostnames?: string[],
 ) {
-  const modernHandler = createMcpHandler(
-    () => createOpenSeoMcpServer(props, supportsApps),
-    {
-      route: MCP_ROUTE,
-      allowedOriginHostnames,
-      legacy: "reject",
-      // MCP serving is strictly stateless: no notification is ever published,
-      // so refuse subscriptions/listen outright (in-band -32603 before the
-      // ack). The SSE streams it would otherwise hold open pin isolates for
-      // hours and turn every isolate death into a burst of exceededMemory
-      // request outcomes (EVE-95).
-      maxSubscriptions: 0,
-    },
-  );
-
   return async (request: Request, env: unknown, ctx: ExecutionContext) => {
     if (request.method === "OPTIONS") {
       return new Response(null, { headers: MCP_CORS_HEADERS });
@@ -154,7 +143,30 @@ function createRequestHandler(
     if (new URL(request.url).pathname !== MCP_ROUTE) {
       return withMcpCors(new Response("Not Found", { status: 404 }));
     }
-    if (!(await isLegacyRequest(request))) {
+    const bounded = await limitMcpRequestBody(request);
+    if (bounded instanceof Response) return withMcpCors(bounded);
+    request = bounded;
+    const supportsApps = await supportsMcpApps(request);
+    const modernHandler = createMcpHandler(
+      () => createOpenSeoMcpServer(props, supportsApps),
+      {
+        route: MCP_ROUTE,
+        allowedOriginHostnames,
+        legacy: "reject",
+        maxRequestBodySize: MCP_MAX_REQUEST_BODY_BYTES,
+        // MCP serving is strictly stateless: no notification is ever published,
+        // so refuse subscriptions/listen outright (in-band -32603 before the
+        // ack). The SSE streams it would otherwise hold open pin isolates for
+        // hours and turn every isolate death into a burst of exceededMemory
+        // request outcomes (EVE-95).
+        maxSubscriptions: 0,
+      },
+    );
+    if (
+      !(await isLegacyRequest(request, undefined, {
+        maxRequestBodySize: MCP_MAX_REQUEST_BODY_BYTES,
+      }))
+    ) {
       return modernHandler(request, env, ctx);
     }
 
@@ -234,7 +246,7 @@ export async function handleAuthenticatedOpenSeoMcpRequest(
     // ServerContext.http.req. Display only (report attribution).
     userAgent: request.headers.get("user-agent") ?? undefined,
   });
-  return createRequestHandler(requestProps, await supportsMcpApps(request), [
+  return createRequestHandler(requestProps, [
     hostedUrl.hostname,
     SURFMIND_CHROME_EXTENSION_HOSTNAME,
   ])(request, env, ctx);
@@ -263,9 +275,5 @@ export async function handleSelfHostedOpenSeoMcpRequest(
     userAgent: request.headers.get("user-agent") ?? undefined,
   });
 
-  return createRequestHandler(props, await supportsMcpApps(request))(
-    request,
-    env,
-    ctx,
-  );
+  return createRequestHandler(props)(request, env, ctx);
 }

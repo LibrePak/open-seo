@@ -1,5 +1,10 @@
 import { env } from "cloudflare:workers";
-import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
+import {
+  createRemoteJWKSet,
+  errors as joseErrors,
+  jwtVerify,
+  type JWTPayload,
+} from "jose";
 import { AppError } from "@/server/lib/errors";
 import { validateTeamDomain } from "@/shared/selfhost-checks";
 import { classifyAccessVerificationError } from "./accessTokenErrors";
@@ -80,9 +85,17 @@ export async function resolveCloudflareAccessContext(
       audience: policyAud,
     }));
   } catch (error) {
-    // The classified AppError carries operator guidance; log the raw jose
-    // error too, since it is the only place the underlying cause survives.
-    console.error("Cloudflare Access token verification failed:", error);
+    // JOSE errors can carry JWT claims and causes. Only log library-defined
+    // names/codes, never the error object or request-derived properties.
+    const errorType = Object.values(joseErrors).find(
+      (ErrorType) =>
+        ErrorType !== joseErrors.JOSEError && error instanceof ErrorType,
+    );
+    console.error("cloudflare.access.verification_failed", {
+      errorName:
+        errorType?.name ?? (error instanceof Error ? "Error" : "UnknownError"),
+      errorCode: errorType?.code,
+    });
 
     throw classifyAccessVerificationError(error);
   }

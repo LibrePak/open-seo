@@ -29,6 +29,7 @@ import {
 import { objectSchema } from "@/server/mcp/output-schemas";
 import { memoizeJsonSchema } from "@/server/mcp/json-schema-memo";
 import { instrumentMcpToolHandler } from "@/server/mcp/instrumentation";
+import { MCP_MAX_TOOL_INPUT_ELEMENTS } from "@/server/mcp/limits";
 import { submitIndexNowUrlsTool } from "@/server/mcp/tools/submit-indexnow-urls";
 import { getBacklinksOverviewTool } from "@/server/mcp/tools/get-backlinks-overview";
 import { getBacklinksProfileTool } from "@/server/mcp/tools/get-backlinks-profile";
@@ -256,6 +257,7 @@ export function createOpenSeoMcpServer(
       ],
     },
     {
+      maxToolInputElements: MCP_MAX_TOOL_INPUT_ELEMENTS,
       // The tool list is fixed per request and no list_changed notification
       // is ever published, so don't advertise the capability — modern clients
       // use it to decide whether to open a subscriptions/listen stream.

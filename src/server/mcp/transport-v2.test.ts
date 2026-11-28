@@ -1,9 +1,14 @@
 import { createMcpHandler, getMcpAuthContext } from "agents/mcp/server";
 import { McpServer } from "@modelcontextprotocol/server";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { createWorkersOAuthMcpProps } from "@/server/mcp/context";
 import { handleAuthenticatedOpenSeoMcpRequest } from "@/server/mcp/transport";
+
+const ping = vi.hoisted(() => vi.fn());
+beforeEach(() => {
+  ping.mockReturnValue({ content: [{ type: "text", text: "pong" }] });
+});
 
 vi.mock("@/lib/auth", () => ({
   getHostedBaseUrl: () => "https://open-seo.test",
@@ -35,9 +40,7 @@ vi.mock("@/server/mcp/server", async () => {
   return {
     createOpenSeoMcpServer: () => {
       const server = new ActualMcpServer({ name: "test", version: "1.0.0" });
-      server.registerTool("ping", {}, () => ({
-        content: [{ type: "text" as const, text: "pong" }],
-      }));
+      server.registerTool("ping", {}, ping);
       return server;
     },
   };
@@ -67,6 +70,71 @@ function request(
 }
 
 describe("Agents SDK v2 MCP transport", () => {
+  it("rejects a legacy batch one message over the SDK's 100-message cap without invoking tools", async () => {
+    const props = createWorkersOAuthMcpProps({
+      userId: "user-1",
+      userEmail: "user@example.com",
+      organizationId: "org-1",
+      baseUrl: "https://open-seo.test",
+      clientId: "client-1",
+      scopes: ["mcp"],
+    });
+    const response = await handleAuthenticatedOpenSeoMcpRequest(
+      request(
+        "POST",
+        Array.from({ length: 101 }, (_, id) => ({
+          jsonrpc: "2.0",
+          id,
+          method: "tools/call",
+          params: { name: "ping", arguments: {} },
+        })),
+      ),
+      props,
+      {},
+      { ...ctx, props },
+    );
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      error: { message: "Invalid Request: Batch must not exceed 100 messages" },
+    });
+    expect(ping).not.toHaveBeenCalled();
+  });
+
+  it("keeps modern requests non-batched without invoking any batched tool", async () => {
+    const props = createWorkersOAuthMcpProps({
+      userId: "user-1",
+      userEmail: "user@example.com",
+      organizationId: "org-1",
+      baseUrl: "https://open-seo.test",
+      clientId: "client-1",
+      scopes: ["mcp"],
+    });
+    const response = await handleAuthenticatedOpenSeoMcpRequest(
+      request("POST", [
+        {
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: {
+            name: "ping",
+            arguments: {},
+            _meta: {
+              "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+              "io.modelcontextprotocol/clientCapabilities": {},
+            },
+          },
+        },
+      ]),
+      props,
+      {},
+      { ...ctx, props },
+    );
+
+    expect(response.status).toBe(400);
+    expect(ping).not.toHaveBeenCalled();
+  });
+
   it("passes verified provider identity and application props to tools", async () => {
     const props = { openSeoAuth: { organizationId: "org-1" } };
     const oauthContext = {
@@ -147,6 +215,7 @@ describe("Agents SDK v2 MCP transport", () => {
       handleAuthenticatedOpenSeoMcpRequest(
         request("POST", modernToolsList, {
           "Mcp-Method": "tools/list",
+          "MCP-Protocol-Version": "2026-07-28",
           ...(origin ? { Origin: origin } : {}),
         }),
         props,

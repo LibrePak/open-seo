@@ -88,8 +88,8 @@
     "@every-app/sdk": "^0.1.14",
     "@modelcontextprotocol/client": "2.0.0",
     "@modelcontextprotocol/ext-apps": "2.0.3",
-    "@modelcontextprotocol/sdk": "1.30.0",
-    "@modelcontextprotocol/server": "2.0.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@modelcontextprotocol/server": "2.3.1",
     "@openrouter/ai-sdk-provider": "^2.9.0",
     "@tanstack/query-core": "^5.103.2",
     "@tanstack/react-form": "^1.33.5",
@@ -165,10 +165,5 @@
     "vite": "^8.3.4",
     "vitest": "^5.0.4",
     "wrangler": "^4.149.0"
-  },
-  "pnpm": {
-    "overrides": {
-      "zod@4": "4.6.7"
-    }
   }
 }

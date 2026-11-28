@@ -1,14 +1,21 @@
 import type { CreateMcpHandlerOptions } from "agents/mcp/server";
-import { McpServer } from "@modelcontextprotocol/server";
+import { isLegacyRequest, McpServer } from "@modelcontextprotocol/server";
+import type * as McpServerModule from "@modelcontextprotocol/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createWorkersOAuthMcpProps,
   MCP_AUTH_CONTEXT_PROP,
 } from "@/server/mcp/context";
+import { MCP_MAX_REQUEST_BODY_BYTES } from "@/server/mcp/limits";
 import {
   handleAuthenticatedOpenSeoMcpRequest,
   handleSelfHostedOpenSeoMcpRequest,
 } from "@/server/mcp/transport";
+
+vi.mock("@modelcontextprotocol/server", async (importOriginal) => {
+  const actual = await importOriginal<typeof McpServerModule>();
+  return { ...actual, isLegacyRequest: vi.fn(actual.isLegacyRequest) };
+});
 
 const selfHostedAuthMocks = vi.hoisted(() => ({
   resolveCloudflareAccessContext: vi.fn(),
@@ -271,6 +278,38 @@ describe("handleAuthenticatedOpenSeoMcpRequest", () => {
     // have built one.
     expect(selfHostedAuthMocks.createOpenSeoMcpServer).not.toHaveBeenCalled();
   });
+
+  it.each(["modern", "legacy"])(
+    "accepts a %s body exactly at the byte cap",
+    async (era) => {
+      const props = hostedProps();
+      const sample =
+        era === "modern" ? createModernMcpRequest() : createMcpRequest();
+      const text = await sample.text();
+      const response = await handleAuthenticatedOpenSeoMcpRequest(
+        new Request(sample.url, {
+          method: "POST",
+          headers: sample.headers,
+          body: text.padEnd(MCP_MAX_REQUEST_BODY_BYTES, " "),
+        }),
+        props,
+        {},
+        { ...ctx, props },
+      );
+
+      expect(response.status).toBe(era === "modern" ? 202 : 200);
+      expect(isLegacyRequest).toHaveBeenCalledWith(
+        expect.any(Request),
+        undefined,
+        { maxRequestBodySize: MCP_MAX_REQUEST_BODY_BYTES },
+      );
+      expect(selfHostedAuthMocks.createMcpHandler).toHaveBeenCalledWith(
+        expect.objectContaining({
+          maxRequestBodySize: MCP_MAX_REQUEST_BODY_BYTES,
+        }),
+      );
+    },
+  );
 
   it("accepts a legacy request from the SurfMind Chrome extension", async () => {
     const props = hostedProps();

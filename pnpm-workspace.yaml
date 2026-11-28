@@ -50,6 +50,10 @@ minimumReleaseAgeExclude:
 # To prune once a parent catches up: delete the line, run `pnpm install`, and
 # keep it deleted if `pnpm audit` stays clean.
 overrides:
+  # MCP body/validation limits; agents 0.22.0 pins vulnerable exact peers.
+  "@modelcontextprotocol/server": "2.3.1"
+  "@modelcontextprotocol/sdk": "1.32.2"
+  "zod@4": "4.6.7"
   # GHSA-4x5r-pxfx-6jf8 — waiting on @tanstack/devtools-vite
   "@babel/core": "^7.29.6"
   # September 2026 recursion/CPU DoS fixes plus earlier advisories — just-bash/shadcn
@@ -72,16 +76,18 @@ overrides:
   postcss: "^8.5.23"
   # GHSA-q8mj-m7cp-5q26 — waiting on @modelcontextprotocol/sdk
   qs: "^6.16.0"
+  # GHSA-wp97-x4hv-qvhp / GHSA-97r2-qh9m-474h — server-function decoding.
+  seroval: "1.6.11"
   # GHSA-w7jw-789q-3m8p — waiting on @tanstack/devtools-vite
   shell-quote: "^1.8.4"
   # GHSA-v3rj-xjv7-4jmq — waiting on knip
   smol-toml: "^1.7.1"
   # September 2026 TLS/cache/DoS fixes plus earlier advisories — cheerio/miniflare
-  undici: "^7.29.1"
+  "undici@7": "^7.29.1"
   # GHSA-67mh-4wv8-2f99 — update drizzle-kit's legacy loader instead of ignoring it.
   "@esbuild-kit/core-utils>esbuild": "^0.25.12"
-  # GHSA-rgj7-g3m4-5g8c — Miniflare 4 pins 0.34.5; 0.35.4 fixes bundled libheif.
-  "miniflare>sharp": "0.35.4"
+  # GHSA-rgj7-g3m4-5g8c — 0.35.4 fixes libheif; retain the newer locked patch.
+  "miniflare>sharp": "0.35.5"
   # September 2026 advisories: keep these fixes within each supported major.
   "@ai-sdk/provider-utils@4": "^4.0.33"
   "@hono/node-server@1": "^1.19.15"

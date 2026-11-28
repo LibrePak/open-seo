@@ -24,7 +24,8 @@ dist-sourcemaps/
 /build/
 /api/
 /server/build
-/public/build# Sentry Config File
+/public/build
+# Sentry Config File
 .env.sentry-build-plugin
 /test-results/
 /playwright-report/
@@ -47,3 +48,17 @@ dist-sourcemaps/
 
 # built by `pnpm build:report-widgets` (predev/build)
 /src/public/report-widgets/
+
+# Local credentials and private data; do not commit these artifacts.
+*.pem
+*.key
+*.p12
+*.pfx
+*.log
+*.sqlite
+*.sqlite3
+*.db
+*.dump
+/backups/
+/exports/
+/local-data/
